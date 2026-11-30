@@ -81,16 +81,11 @@ details[open] summary::after{content:"–"}
 .sabores li span{color:var(--suave)}
 
 [hidden]{display:none!important}
-.lista.buscando .foto{aspect-ratio:auto;height:150px}
-.lista.buscando .foto img{inset:7px;width:calc(100% - 14px);height:calc(100% - 14px)}
 .sabores li.coincide{border-color:var(--magenta);background:#4a1f8f;box-shadow:0 0 0 2px rgba(255,61,139,.35)}
 .buscar{display:block;width:100%;max-width:520px;margin-bottom:1.8rem;padding:.85rem 1.3rem;border-radius:99px;border:2px solid var(--borde);background:var(--tarjeta);color:var(--texto);font:inherit}
 .buscar::placeholder{color:var(--suave)}
 .buscar:focus{border-color:var(--cian);outline:none;box-shadow:0 0 0 4px rgba(46,230,214,.25)}
 .vacio{padding:2rem;text-align:center;color:var(--suave);font-size:1.1rem}
-.wa{display:flex;align-items:center;justify-content:center;gap:.5rem;margin-top:.7rem;padding:.6rem 1rem;border-radius:12px;border:2px solid var(--cian);color:var(--cian);font-weight:700;text-decoration:none}
-.wa:hover{background:var(--cian);color:#12062b}
-.wa img{width:20px;height:20px}
 
 .sabores li{position:relative;padding:0}
 .chip{all:unset;box-sizing:border-box;display:block;width:100%;padding:.3rem .6rem;border-radius:10px;cursor:pointer}
@@ -127,6 +122,31 @@ footer small{display:block;margin-top:2rem;color:var(--suave)}
   nav a{padding:.35rem .55rem;font-size:.85rem}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.buscar-etiqueta{display:block;margin-bottom:.45rem;font-weight:700}
+.buscar{max-width:42rem;margin-bottom:.8rem;border-radius:15px}
+#resultados{color:var(--suave);margin-bottom:1rem}
+.lista{margin-top:1.3rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.foto{aspect-ratio:4/3}
+.producto-cabecera{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem}
+.producto-cabecera .precio{position:static;flex:none;font-size:1rem;box-shadow:none}
+.texto details summary{background:var(--fondo);border:1px solid var(--borde)}
+.texto details summary:hover{border-color:var(--cian)}
+.sabores li{width:100%}
+.chip{display:flex;align-items:center;justify-content:space-between;gap:.7rem;min-height:44px;padding:.55rem .65rem}
+.chip .chip-mas{display:grid;place-items:center;width:1.7rem;height:1.7rem;flex:none;border-radius:50%;color:#12062b;background:var(--cian);font-size:1.2rem;font-weight:700}
+.cant{right:2.55rem;top:50%;transform:translateY(-50%)}
+.en-pedido .chip>span:first-child{padding-right:1.7rem}
+#barra .boton{width:min(100%,27rem);justify-content:center;box-shadow:none}
+@media(max-width:760px){
+  .hero{padding:1.65rem 0 2rem}
+  .hero .caja{gap:.8rem}
+  .hero .caja>img{max-width:110px;border-width:3px}
+  .hero h1{font-size:clamp(2.5rem,11vw,4rem)}
+  .hero p{margin:.65rem auto 1rem;font-size:1rem}
+  .hero .etiqueta{margin-bottom:.65rem}
+  section{padding:2.5rem 0}
+  #barra .boton{padding:.65rem 1rem}
+}
 </style>
 </head>
 <body>
@@ -149,7 +169,7 @@ footer small{display:block;margin-top:2rem;color:var(--suave)}
       <span class="etiqueta">Envío gratis</span>
       <h1>Rega Vapes</h1>
       <p>Vapes desechables y recargables de alta calidad, para quien empieza y para quien ya sabe lo que le gusta.</p>
-      <a class="boton" href="https://wa.me/528445387806"><img src="whatsapp.webp" alt="">Escríbenos por WhatsApp</a>
+      <a class="boton" href="#modelos">Ver modelos</a>
     </div>
     <img src="rega.jpg" alt="Logo de Rega Vapes">
   </div>
@@ -178,7 +198,9 @@ footer small{display:block;margin-top:2rem;color:var(--suave)}
 <section id="modelos">
   <div class="caja">
     <h2>Modelos en existencia</h2>
-    <input class="buscar" id="buscar" type="search" placeholder="Busca un sabor o modelo: mango, menta, Vhill…" aria-label="Buscar sabor o modelo" autocomplete="off">
+    <label class="buscar-etiqueta" for="buscar">Busca un modelo o sabor</label>
+    <input class="buscar" id="buscar" type="search" placeholder="Escribe mango, menta o Vhill" autocomplete="off" aria-describedby="resultados">
+    <p id="resultados" role="status" hidden></p>
     <div class="lista" id="lista"></div>
     <p class="vacio" id="vacio" hidden>No encontramos ese sabor. Pregúntanos por WhatsApp, quizá lo tenemos.</p>
   </div>
@@ -267,13 +289,14 @@ function desdeCSV(t){
 }
 
 function filtrar(){
-  const q=norm(buscador.value.trim());let visibles=0;
+  const q=norm(buscador.value.trim());let visibles=0,saboresVisibles=0;
   document.querySelectorAll(".prod").forEach(c=>{
     const porNombre=q&&norm(c.querySelector("h3").textContent).includes(q);
     let hay=false;
     c.querySelectorAll(".sabores li").forEach(li=>{
       const ok=!q||porNombre||norm(li.textContent).includes(q);
-      li.hidden=!ok;li.classList.toggle("coincide",!!q&&!porNombre&&ok);
+      li.hidden=!ok;li.classList.toggle("coincide",!!q&&norm(li.textContent).includes(q));
+      if(ok)saboresVisibles++;
       if(ok&&q&&!porNombre)hay=true;
     });
     c.querySelectorAll(".sabores ul").forEach(u=>{
@@ -283,14 +306,11 @@ function filtrar(){
     const mostrar=!q||porNombre||hay;
     c.hidden=!mostrar;if(mostrar)visibles++;
     c.querySelector("details").open=!!q&&hay&&!porNombre;
-    let msg="Hola, me interesa el "+c.querySelector("h3").textContent+" ("+c.querySelector(".precio").textContent+")";
-    if(q&&hay&&!porNombre){
-      const vis=[...c.querySelectorAll(".sabores li")].filter(li=>!li.hidden);
-      msg+=", sabor: "+(vis.length===1?vis[0].querySelector("b").textContent:buscador.value.trim());
-    }
-    c.querySelector(".wa").href="https://wa.me/528445387806?text="+encodeURIComponent(msg);
+
   });
-  lista.classList.toggle("buscando",!!q);
+  const resultados=document.getElementById("resultados");
+  resultados.hidden=!q;
+  resultados.textContent=`${visibles} ${visibles===1?"modelo":"modelos"} · ${saboresVisibles} ${saboresVisibles===1?"sabor":"sabores"}`;
   vacio.hidden=visibles>0;
 }
 buscador.addEventListener("input",filtrar);
@@ -298,9 +318,8 @@ buscador.addEventListener("input",filtrar);
 function render(datos){
   lista.innerHTML=datos.map(x=>{
     let total=0;
-    const grupos=x.g.map(([cat,it])=>`<h4>${esc(cat)}</h4><ul>${it.map(([a,b])=>{total++;return `<li><button type="button" class="chip" data-m="${esc(x.n)}" data-s="${esc(a)}" data-p="${esc(x.p)}"><b>${esc(a)}</b><span>${esc(b||"")}</span></button></li>`}).join("")}</ul>`).join("");
-    const msg=encodeURIComponent("Hola, me interesa el "+x.n+" ($"+x.p+")");
-    return `<article class="prod"><div class="foto"><span class="precio">$${esc(x.p)}</span><img src="${esc(x.i)}" alt="${esc(x.n)}" loading="lazy"></div><div class="texto"><h3>${esc(x.n)}</h3><p>${esc(x.d)}</p><details><summary>Ver sabores (${total})</summary><div class="sabores"><p class="pista">Toca un sabor para agregarlo a tu pedido.</p>${grupos}</div></details><a class="wa" target="_blank" rel="noopener" href="https://wa.me/528445387806?text=${msg}"><img src="whatsapp.webp" alt="">Preguntar por WhatsApp</a></div></article>`;
+    const grupos=x.g.map(([cat,it])=>`<h4>${esc(cat)}</h4><ul>${it.map(([a,b])=>{total++;return `<li><button type="button" class="chip" data-m="${esc(x.n)}" data-s="${esc(a)}" data-p="${esc(x.p)}" aria-label="Agregar ${esc(a)}"><span><b>${esc(a)}</b><span>${esc(b||"")}</span></span><span class="chip-mas" aria-hidden="true">+</span></button></li>`}).join("")}</ul>`).join("");
+    return `<article class="prod"><div class="foto"><img src="${esc(x.i)}" alt="${esc(x.n)}" loading="lazy"></div><div class="texto"><div class="producto-cabecera"><h3>${esc(x.n)}</h3><span class="precio">$${esc(x.p)}</span></div><p>${esc(x.d)}</p><details><summary>Ver ${total} ${total===1?"sabor":"sabores"}</summary><div class="sabores"><p class="pista">Toca un sabor para agregarlo a tu pedido.</p>${grupos}</div></details></div></article>`;
   }).join("");
   filtrar();podar();sync();
 }
@@ -325,7 +344,7 @@ function sync(){
   });
   const n=items.reduce((a,[,v])=>a+v.q,0),tot=items.reduce((a,[,v])=>a+v.q*num(v.p),0);
   barra.hidden=n===0;document.body.classList.toggle("con-pedido",n>0);
-  abrir.textContent="🛒 Ver mi pedido ("+n+") · "+money(tot);
+  abrir.textContent="Ver mi pedido ("+n+") · "+money(tot);
   if(n===0&&dlg.open)dlg.close();
   itemsEl.innerHTML=items.map(([k,v])=>`<div class="fila"><div><b>${esc(v.s)}</b><br><small>${esc(v.m)} · ${money(num(v.p))} c/u</small></div><div class="cantidad"><button type="button" data-k="${esc(k)}" data-d="-1" aria-label="Quitar uno">−</button><span>${v.q}</span><button type="button" data-k="${esc(k)}" data-d="1" aria-label="Agregar uno">+</button></div></div>`).join("");
   totalEl.textContent="Total: "+money(tot);
