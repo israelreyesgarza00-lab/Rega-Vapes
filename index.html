@@ -259,7 +259,6 @@ function desdeCSV(t){
     const g=k=>(x[I[k]]||"").trim();
     if(!g("m")||!g("s"))return;
     if(!mod.has(g("m")))mod.set(g("m"),{n:g("m"),p:g("p"),d:g("d"),i:g("i"),g:new Map()});
-    if(["no","0","false","agotado"].includes(norm(g("a"))))return;
     const cat=CAT[g("c")]||g("c")||CAT.Sabores,m=mod.get(g("m"));
     if(!m.g.has(cat))m.g.set(cat,[]);
     m.g.get(cat).push([g("s"),g("e")]);
@@ -351,12 +350,73 @@ document.getElementById("cerrar").addEventListener("click",()=>dlg.close());
 document.getElementById("vaciar").addEventListener("click",()=>{cart={};sync()});
 dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});
 
-if(SHEET_URL){
-  lista.innerHTML='<p class="vacio">Cargando modelos…</p>';
-  fetch(SHEET_URL).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.text()})
-    .then(t=>render(desdeCSV(t)))
-    .catch(()=>render(desdeP()));
-}else render(desdeP());
+const claveStock = (modelo, sabor) => JSON.stringify(
+  [modelo, sabor].map(valor => norm(valor).trim().replace(/\s+/g, " "))
+);
+
+async function consultarStock() {
+  const respuesta = await fetch("/api/disponibilidad", { cache: "no-store" });
+  if (!respuesta.ok) throw new Error("No se pudo consultar el stock");
+  const { disponibles } = await respuesta.json();
+  return new Set(disponibles.map(({ model, flavor }) => claveStock(model, flavor)));
+}
+
+function conStock(datos, disponibles) {
+  return datos.map(modelo => ({
+    ...modelo,
+    g: modelo.g.map(([categoria, sabores]) => [
+      categoria,
+      sabores.filter(([sabor]) => disponibles.has(claveStock(modelo.n, sabor)))
+    ]).filter(([, sabores]) => sabores.length)
+  })).filter(modelo => modelo.g.length);
+}
+
+async function cargarCatalogo() {
+  if (!SHEET_URL) return desdeP();
+  try {
+    const respuesta = await fetch(SHEET_URL);
+    if (!respuesta.ok) throw new Error("No se pudo leer el catálogo");
+    return desdeCSV(await respuesta.text());
+  } catch {
+    return desdeP();
+  }
+}
+
+let catalogoCompleto = [];
+let verificandoPedido = false;
+
+enviar.addEventListener("click", async evento => {
+  evento.preventDefault();
+  if (verificandoPedido) return;
+  verificandoPedido = true;
+
+  try {
+    const disponibles = await consultarStock();
+    const antes = Object.keys(cart).length;
+    render(conStock(catalogoCompleto, disponibles));
+    if (Object.keys(cart).length < antes) {
+      alert("Quitamos los sabores que se agotaron. Revisa tu pedido antes de enviarlo.");
+      return;
+    }
+    if (antes > 0) window.location.assign(enviar.href);
+  } catch {
+    alert("No pudimos verificar el stock. Intenta de nuevo en un momento.");
+  } finally {
+    verificandoPedido = false;
+  }
+});
+
+lista.innerHTML = '<p class="vacio">Cargando modelos…</p>';
+Promise.all([cargarCatalogo(), consultarStock()])
+  .then(([catalogo, disponibles]) => {
+    catalogoCompleto = catalogo;
+    vacio.textContent = "No encontramos sabores disponibles.";
+    render(conStock(catalogoCompleto, disponibles));
+  })
+  .catch(() => {
+    vacio.hidden = true;
+    lista.innerHTML = '<p class="vacio">No pudimos consultar la disponibilidad. Recarga la página para intentar de nuevo.</p>';
+  });
 </script>
 </body>
 </html>
