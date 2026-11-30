@@ -6,6 +6,7 @@ const adjust = byId('adjust')
 const cost = byId('cost')
 const search = byId('sale-search')
 const stockSearch = byId('stock-search')
+const adjustSearch = byId('adjust-search')
 const currency = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Mexico_City' })
   .format(new Date())
@@ -180,6 +181,20 @@ function fillSaleOptions() {
   syncSalePrice()
 }
 
+function fillAdjustOptions() {
+  const select = adjust.elements.product
+  const previous = select.value
+  const matches = matchingProducts(adjustSearch.value)
+  fillOptions(adjust, matches, productLabel, matches.length ? 'Selecciona un producto' : 'Sin coincidencias')
+  if (adjustSearch.value.trim() && matches.length === 1) {
+    select.value = String(matches[0].id)
+  }
+  if (select.value !== previous) adjust.elements.stock.value = ''
+}
+
+adjustSearch.addEventListener('input', fillAdjustOptions)
+adjust.elements.product.addEventListener('change', () => { adjust.elements.stock.value = '' })
+
 function showModelCost() {
   const product = selectedProduct(cost)
   cost.elements.cost.value = product?.unit_cost ?? ''
@@ -326,7 +341,7 @@ async function refresh() {
   renderInventory()
 
   fillSaleOptions()
-  fillOptions(adjust, products, productLabel)
+  fillAdjustOptions()
   const models = [...new Map(products.map(row => [modelKey(row.model), row])).values()]
     .sort((a, b) => a.model.localeCompare(b.model, 'es-MX'))
   fillOptions(cost, models, row => row.model, 'Selecciona un modelo')
@@ -383,6 +398,7 @@ for (const [form, action, success] of [
         reportDate(body.date)
       }
       if (action === 'product') form.reset()
+      if (action === 'stock') form.elements.stock.value = ''
       message(success)
 
       try {

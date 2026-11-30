@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Panel de ventas | Rega</title>
   <link rel="stylesheet" href="/admin/panel.css?v=periodos-1">
-  <script src="/admin/panel.js?v=corte-1" defer></script>
+  <script src="/admin/panel.js?v=stock-search-1" defer></script>
 </head>
 <body>
   <header><div class="wrap"><h1>Ventas e inventario</h1></div></header>
@@ -142,6 +142,7 @@
           <button>Agregar producto</button>
         </form>
         <form id="adjust">
+          <label>Buscar modelo o sabor <input id="adjust-search" type="search" autocomplete="off"></label>
           <label>Modelo y sabor <select name="product" required></select></label>
           <label>Unidades contadas <input name="stock" type="number" min="0" max="1000000" required></label>
           <button disabled>Actualizar stock</button>
