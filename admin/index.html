@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Panel de ventas | Rega</title>
-  <link rel="stylesheet" href="/admin/panel.css?v=periodos-1">
-  <script src="/admin/panel.js?v=stock-search-1" defer></script>
+  <link rel="stylesheet" href="/admin/panel.css?v=finanzas-1">
+  <script src="/admin/panel.js?v=finanzas-1" defer></script>
 </head>
 <body>
   <header><div class="wrap"><h1>Ventas e inventario</h1></div></header>
@@ -30,8 +30,15 @@
             <option>Transferencia</option>
             <option>Efectivo</option>
             <option value="Tarjeta">Tarjeta</option>
+            <option value="Mixto">Mixto</option>
           </select>
         </label>
+        <fieldset id="mixed-payment" hidden disabled>
+          <legend>Distribución del pago (%)</legend>
+          <label>Efectivo <input name="pctCash" type="number" min="0" max="100" step="0.01" value="0" required></label>
+          <label>Transferencia <input name="pctTransfer" type="number" min="0" max="100" step="0.01" value="0" required></label>
+          <label>Tarjeta <input name="pctCard" type="number" min="0" max="100" step="0.01" value="0" required></label>
+        </fieldset>
         <button disabled>Guardar venta</button>
         <p id="sale-cost" aria-live="polite"></p>
       </form>
@@ -68,6 +75,12 @@
           </div>
           <button>Guardar corte</button>
         </form>
+        <form id="expense-form">
+          <label>Gasto total del día
+            <input name="expense" type="number" min="0" max="99999999999999.99" step="0.01" required>
+          </label>
+          <button>Guardar gasto</button>
+        </form>
       </div>
 
       <div class="split">
@@ -87,7 +100,7 @@
               <thead>
                 <tr>
                   <th>Fecha</th><th>Modelo</th><th>Sabor</th><th>Unidades</th>
-                  <th>Importe</th><th>Pago</th><th>Costo</th><th>Margen bruto</th><th>Acción</th>
+                  <th>Importe</th><th>Pago</th><th>Inversión</th><th>Ganancia antes de gastos</th><th>Acción</th>
                 </tr>
               </thead>
               <tbody id="sales"></tbody>
@@ -119,18 +132,18 @@
       </div>
 
       <details>
-        <summary>Costo y precio al público por modelo</summary>
+        <summary>Inversión y precio al público por modelo</summary>
         <form id="cost">
           <label>Modelo <select name="product" required></select></label>
-          <label>Costo por unidad
+          <label>Inversión por unidad
             <input name="cost" type="number" min="0" max="9999999999.99" step="0.01" required>
           </label>
           <label>Precio al público por unidad
             <input name="retailPrice" type="number" min="0" max="9999999999.99" step="0.01">
           </label>
-          <button disabled>Guardar costo y precio</button>
+          <button disabled>Guardar inversión y precio</button>
         </form>
-        <p>El costo y el precio se aplican a todos los sabores del modelo. Puedes ajustar el precio al registrar una venta.</p>
+        <p>La inversión y el precio se aplican a todos los sabores del modelo. Puedes ajustar el precio al registrar una venta.</p>
       </details>
 
       <details>
