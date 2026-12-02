@@ -64,3 +64,13 @@ summary { cursor: pointer; font-weight: 650; }
 @media (max-width: 760px) {
   .split { grid-template-columns: 1fr; }
 }
+
+#mixed-payment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .7rem;
+  border: 1px solid #d6dfd8;
+  border-radius: 7px;
+}
+#expense-form { margin-top: 1rem; }

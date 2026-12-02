@@ -150,10 +150,10 @@ function showSaleCost() {
   const price = sale.elements.price.value
   const unitCost = product.unit_cost
   const margin = unitCost != null && price !== ''
-    ? ` · Margen bruto por unidad ${currency.format(Number(price) - Number(unitCost))}`
+    ? ` · Ganancia por unidad ${currency.format(Number(price) - Number(unitCost))}`
     : ''
   output.textContent =
-    `Stock ${product.stock} · Costo unitario ${unitCost == null ? 'sin registrar' : currency.format(unitCost)}${margin}`
+    `Stock ${product.stock} · Inversión unitaria ${unitCost == null ? 'sin registrar' : currency.format(unitCost)}${margin}`
 }
 
 function fillOptions(form, options, label, placeholder = 'Selecciona un producto') {
@@ -244,6 +244,15 @@ function cancelButton(row) {
   return button
 }
 
+const mixedPayment = byId('mixed-payment')
+function toggleMixedPayment() {
+  mixedPayment.hidden = sale.elements.payment.value !== 'Mixto'
+  mixedPayment.disabled = mixedPayment.hidden
+}
+sale.elements.payment.addEventListener('change', toggleMixedPayment)
+toggleMixedPayment()
+
+const expenseForm = byId('expense-form')
 const closureForm = byId('closure-form')
 let closureDate
 
@@ -304,6 +313,31 @@ closureForm.addEventListener('submit', async event => {
   }
 })
 
+expenseForm.addEventListener('submit', async event => {
+  event.preventDefault()
+  const date = activePeriod().day
+  if (!closureDate || date !== closureDate) {
+    message('Actualiza el reporte del día antes de guardar el gasto.', true)
+    return
+  }
+  const button = expenseForm.querySelector('button')
+  if (button.disabled) return
+  button.disabled = true
+  try {
+    await request('expense', { date, expense: expenseForm.elements.expense.value })
+    message(`Gasto del ${date} guardado.`)
+    try {
+      await refresh()
+    } catch {
+      message('Gasto guardado. Recarga para consultar la ganancia actualizada.')
+    }
+  } catch (error) {
+    message(error.message, true)
+  } finally {
+    button.disabled = false
+  }
+})
+
 async function refresh() {
   if (!report.reportValidity() || !delivery.reportValidity()) return
 
@@ -312,6 +346,7 @@ async function refresh() {
   const data = await request('overview')
   if (current !== refreshId) return
   renderClosure(period.day, data.closure)
+  if (period.day) expenseForm.elements.expense.value = data.balance.expenses
 
   const download = byId('export')
   download.href = '/api/panel?' + new URLSearchParams({ action: 'excel', ...period })
@@ -321,18 +356,23 @@ async function refresh() {
   const figures = data.balance
   const [key, value] = Object.entries(period)[0]
   const title = `${{ day: 'Día', week: 'Semana del', month: 'Mes', year: 'Año' }[key]} ${value}`
-  const missing = figures.missing_cost ? ` · ${figures.missing_cost} ventas sin costo registrado` : ''
+  const missing = figures.missing_cost ? ` · ${figures.missing_cost} ventas sin inversión registrada` : ''
   byId('summary').textContent =
     `${title} · ${units} unidades · Ventas ${currency.format(figures.revenue)} · ` +
-    `Costo registrado ${currency.format(figures.recorded_cost)} · ` +
-    `Margen bruto registrado ${currency.format(figures.recorded_margin)}${missing}`
+    `Inversión registrada ${currency.format(figures.recorded_cost)} · ` +
+    `Ganancia antes de gastos ${currency.format(figures.recorded_margin)} · ` +
+    `Gastos ${currency.format(figures.expenses)} · ` +
+    `${figures.missing_cost ? 'Ganancia parcial' : 'Ganancia'} después de gastos ` +
+    `${currency.format(Number(figures.recorded_margin) - Number(figures.expenses))}${missing}`
 
   renderRows('ranking', data.ranking.map(row => [row.flavor, row.units]),
     'Aún no hay ventas en este periodo.', 2)
 
   renderRows('sales', data.sales.map(row => [
     row.date, row.model, row.flavor, row.units, currency.format(row.total),
-    row.payment_method ?? 'Sin registrar',
+    row.payment_split
+      ? Object.entries(row.payment_split).map(([method, split]) => `${method} ${split.percent}%`).join(' / ')
+      : row.payment_method ?? 'Sin registrar',
     row.cost_total == null ? '—' : currency.format(row.cost_total),
     row.margin == null ? '—' : currency.format(row.margin), cancelButton(row)
   ]), 'Aún no hay ventas en este periodo.', 9)
@@ -364,7 +404,7 @@ for (const [form, action, success] of [
   [sale, 'sale', 'Venta guardada.'],
   [byId('product'), 'product', 'Producto agregado.'],
   [adjust, 'stock', 'Existencias actualizadas.'],
-  [cost, 'cost', 'Costo y precio actualizados para todos los sabores del modelo.']
+  [cost, 'cost', 'Inversión y precio actualizados para todos los sabores del modelo.']
 ]) {
   form.addEventListener('submit', async event => {
     event.preventDefault()
@@ -382,6 +422,16 @@ for (const [form, action, success] of [
 
       if (action === 'sale') {
         body.expectedCost = selectedProduct(sale)?.unit_cost ?? null
+        if (body.payment === 'Mixto') {
+          body.percentages = {
+            Efectivo: body.pctCash,
+            Transferencia: body.pctTransfer,
+            Tarjeta: body.pctCard
+          }
+          delete body.pctCash
+          delete body.pctTransfer
+          delete body.pctCard
+        }
         const signature = JSON.stringify(body)
         if (pendingSale?.signature !== signature) {
           pendingSale = { signature, id: crypto.randomUUID() }

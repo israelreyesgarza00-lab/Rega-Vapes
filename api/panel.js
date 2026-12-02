@@ -17,6 +17,36 @@ const money = value => typeof value === 'string' && /^\d{1,10}(\.\d{1,2})?$/.tes
 const name = value =>
   typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100
 
+function splitPayment(price, units, percentages) {
+  if (!percentages || typeof percentages !== 'object') return null
+  const shares = paymentMethods.map((method, index) => {
+    const percent = percentages[method]
+    if (typeof percent !== 'string' || !/^\d{1,3}(\.\d{1,2})?$/.test(percent)) return null
+    const [whole, decimal = ''] = percent.split('.')
+    return { method, index, percent, points: BigInt(whole + decimal.padEnd(2, '0')) }
+  })
+  if (shares.includes(null) || shares.filter(row => row.points > 0n).length < 2
+      || shares.reduce((sum, row) => sum + row.points, 0n) !== 10000n) return null
+
+  const [whole, decimal = ''] = price.split('.')
+  const total = BigInt(whole + decimal.padEnd(2, '0')) * BigInt(units)
+  for (const row of shares) {
+    const weighted = total * row.points
+    row.cents = weighted / 10000n
+    row.remainder = Number(weighted % 10000n)
+  }
+  let remaining = total - shares.reduce((sum, row) => sum + row.cents, 0n)
+  shares.sort((a, b) => b.remainder - a.remainder || a.index - b.index)
+  for (const row of shares) {
+    if (remaining === 0n) break
+    row.cents++
+    remaining--
+  }
+  return Object.fromEntries(shares.filter(row => row.points > 0n).map(row => [
+    row.method, { percent: row.percent, cents: row.cents.toString() }
+  ]))
+}
+
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(value)
@@ -53,7 +83,8 @@ async function getReport(client, start, duration) {
   const sales = await client.query(`
     SELECT s.id, s.sold_on::text AS date, p.model, p.flavor, s.units,
            s.unit_price, s.units * s.unit_price AS total,
-           s.payment_method, s.unit_cost,
+           CASE WHEN s.payment_split IS NOT NULL THEN 'Mixto' ELSE s.payment_method END AS payment_method,
+           s.payment_split, s.unit_cost,
            s.units * s.unit_cost AS cost_total,
            s.units * (s.unit_price - s.unit_cost) AS margin
     FROM panel_sales s
@@ -83,18 +114,30 @@ async function getReport(client, start, duration) {
   `, params)
 
   const payments = await client.query(`
-    SELECT coalesce(s.payment_method, 'Sin registrar') AS method,
-           sum(s.units * s.unit_price) AS total
+    SELECT p.method, sum(p.amount) AS total
     FROM panel_sales s
+    CROSS JOIN LATERAL (
+      SELECT coalesce(s.payment_method, 'Sin registrar') AS method, s.units * s.unit_price AS amount
+      WHERE s.payment_split IS NULL
+      UNION ALL
+      SELECT key, (value->>'cents')::numeric / 100
+      FROM jsonb_each(s.payment_split)
+    ) p
     WHERE ${period}
-    GROUP BY 1
-    ORDER BY 1
+    GROUP BY p.method
+    ORDER BY p.method
+  `, params)
+
+  const expenses = await client.query(`
+    SELECT coalesce(sum(amount), 0) AS expenses
+    FROM panel_daily_expenses
+    WHERE spent_on >= $1::date AND spent_on < $1::date + $2::interval
   `, params)
 
   return {
     sales: sales.rows,
     ranking: ranking.rows,
-    balance: balance.rows[0],
+    balance: { ...balance.rows[0], expenses: expenses.rows[0].expenses },
     payments: payments.rows
   }
 }
@@ -129,14 +172,16 @@ async function sendExcel(res, file, report) {
     { header: 'Unidades', width: 13 },
     { header: 'Precio unitario', width: 18, style: { numFmt: format } },
     { header: 'Importe', width: 18, style: { numFmt: format } },
-    { header: 'Método de pago', width: 20 },
-    ...['Costo unitario', 'Costo de venta', 'Margen bruto'].map(header => ({
+    { header: 'Método de pago', width: 46 },
+    ...['Inversión unitaria', 'Inversión de la venta', 'Ganancia antes de gastos'].map(header => ({
       header, width: 18, style: { numFmt: format }
     }))
   ]
   sales.addRows(report.sales.map(row => [
     row.date, row.model, row.flavor, row.units,
-    amount(row.unit_price), amount(row.total), row.payment_method ?? 'Sin registrar',
+    amount(row.unit_price), amount(row.total), row.payment_split
+      ? Object.entries(row.payment_split).map(([method, split]) => `${method} ${split.percent}%`).join(' / ')
+      : row.payment_method ?? 'Sin registrar',
     amount(row.unit_cost), amount(row.cost_total), amount(row.margin)
   ]))
 
@@ -155,12 +200,15 @@ async function sendExcel(res, file, report) {
   const figures = report.balance
   balance.addRows([
     ['Ventas totales', amount(figures.revenue)],
-    ['Costo de ventas con costo registrado', amount(figures.recorded_cost)],
-    ['Margen bruto de ventas con costo', amount(figures.recorded_margin)],
-    ['Ventas sin costo registrado', figures.missing_cost],
-    ['Importe de ventas sin costo registrado', amount(figures.revenue_without_cost)]
+    ['Inversión registrada', amount(figures.recorded_cost)],
+    ['Ganancia antes de gastos', amount(figures.recorded_margin)],
+    ['Ventas sin inversión registrada', figures.missing_cost],
+    ['Importe de ventas sin inversión registrada', amount(figures.revenue_without_cost)],
+    ['Gastos', amount(figures.expenses)],
+    [figures.missing_cost ? 'Ganancia parcial después de gastos' : 'Ganancia después de gastos',
+      amount(figures.recorded_margin) - amount(figures.expenses)]
   ])
-  for (const row of [2, 3, 4, 6]) balance.getCell(row, 2).numFmt = format
+  for (const row of [2, 3, 4, 6, 7, 8]) balance.getCell(row, 2).numFmt = format
 
   const payments = workbook.addWorksheet('Métodos de pago')
   payments.columns = [
@@ -265,8 +313,16 @@ module.exports = async (req, res) => {
 
     const {
       id, product, model, flavor, stock, quantity, date, units, price,
-      cost, retailPrice, payment, expectedCost
+      cost, retailPrice, payment, expectedCost, percentages, expense
     } = req.body || {}
+
+    if (action === 'expense' && validDate(date) && date <= today() && closureAmount(expense)) {
+      await pool.query(`
+        INSERT INTO panel_daily_expenses (spent_on, amount) VALUES ($1, $2)
+        ON CONFLICT (spent_on) DO UPDATE SET amount = excluded.amount
+      `, [date, expense])
+      return res.json({ ok: true })
+    }
 
     if (action === 'closure') {
       const { cash, transfer, card } = req.body || {}
@@ -343,18 +399,22 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'sale' && productId(product) && validDate(date) && date <= today()
-        && integer(units, 1, 1000000) && money(price) && paymentMethods.includes(payment)
+        && integer(units, 1, 1000000) && money(price) && (paymentMethods.includes(payment) || payment === 'Mixto')
         && (expectedCost === null || money(expectedCost)) && uuid(id)) {
+      const split = payment === 'Mixto' ? splitPayment(price, units, percentages) : null
+      if (payment === 'Mixto' && !split) {
+        return res.status(400).json({ error: 'Usa al menos dos métodos y confirma que los porcentajes sumen 100%.' })
+      }
       await transaction(async client => {
         const inserted = await client.query(`
           INSERT INTO panel_sales
-            (id, sold_on, product_id, units, unit_price, unit_cost, payment_method)
-          SELECT $1, $2, p.id, $4, $5, m.unit_cost, $6
+            (id, sold_on, product_id, units, unit_price, unit_cost, payment_method, payment_split)
+          SELECT $1, $2, p.id, $4, $5, m.unit_cost, $6, $8
           FROM panel_products p
           LEFT JOIN panel_model_costs m ON m.model_key = lower(btrim(p.model))
           WHERE p.id = $3 AND m.unit_cost IS NOT DISTINCT FROM $7::numeric
           ON CONFLICT (id) DO NOTHING RETURNING id
-        `, [id, date, product, units, price, payment, expectedCost])
+        `, [id, date, product, units, price, split ? null : payment, expectedCost, split ? JSON.stringify(split) : null])
 
         if (!inserted.rowCount) {
           const prior = await client.query('SELECT 1 FROM panel_sales WHERE id = $1', [id])
