@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Panel de ventas | Rega</title>
   <link rel="stylesheet" href="/admin/panel.css?v=finanzas-1">
-  <script src="/admin/panel.js?v=montos-1" defer></script>
+  <script src="/admin/panel.js?v=ranking-alertas-1" defer></script>
 </head>
 <body>
   <header><div class="wrap"><h1>Ventas e inventario</h1></div></header>
@@ -86,10 +86,10 @@
 
       <div class="split">
         <div>
-          <h3>Sabores más vendidos</h3>
+          <h3>Modelos y sabores más vendidos</h3>
           <div class="scroll">
             <table>
-              <thead><tr><th>Sabor</th><th>Unidades</th></tr></thead>
+              <thead><tr><th>Modelo</th><th>Sabor</th><th>Unidades</th></tr></thead>
               <tbody id="ranking"></tbody>
             </table>
           </div>
@@ -113,6 +113,10 @@
 
     <section>
       <h2>Inventario y reposición</h2>
+      <details id="out-of-stock" hidden>
+        <summary id="out-of-stock-count"></summary>
+        <ul id="out-of-stock-items"></ul>
+      </details>
       <form id="delivery">
         <label>Días de entrega <input name="days" type="number" min="1" max="90" value="7" required></label>
         <button>Calcular sugerencias</button>
