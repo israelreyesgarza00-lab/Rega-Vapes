@@ -423,14 +423,14 @@ for (const [form, action, success] of [
       if (action === 'sale') {
         body.expectedCost = selectedProduct(sale)?.unit_cost ?? null
         if (body.payment === 'Mixto') {
-          body.percentages = {
-            Efectivo: body.pctCash,
-            Transferencia: body.pctTransfer,
-            Tarjeta: body.pctCard
+          body.paidAmounts = {
+            Efectivo: body.paidCash,
+            Transferencia: body.paidTransfer,
+            Tarjeta: body.paidCard
           }
-          delete body.pctCash
-          delete body.pctTransfer
-          delete body.pctCard
+          delete body.paidCash
+          delete body.paidTransfer
+          delete body.paidCard
         }
         const signature = JSON.stringify(body)
         if (pendingSale?.signature !== signature) {
