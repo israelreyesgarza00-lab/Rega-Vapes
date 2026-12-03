@@ -114,12 +114,12 @@ async function getReport(client, start, duration) {
   `, params)
 
   const ranking = await client.query(`
-    SELECT min(p.flavor) AS flavor, sum(s.units)::int AS units
+    SELECT min(p.model) AS model, min(p.flavor) AS flavor, sum(s.units)::int AS units
     FROM panel_sales s
     JOIN panel_products p ON p.id = s.product_id
     WHERE ${period}
-    GROUP BY lower(p.flavor)
-    ORDER BY units DESC, flavor
+    GROUP BY lower(p.model), lower(p.flavor)
+    ORDER BY units DESC, model, flavor
   `, params)
 
   const balance = await client.query(`
@@ -207,10 +207,11 @@ async function sendExcel(res, file, report) {
 
   const ranking = workbook.addWorksheet('Ranking')
   ranking.columns = [
+    { header: 'Modelo', width: 28 },
     { header: 'Sabor', width: 30 },
     { header: 'Unidades vendidas', width: 22 }
   ]
-  ranking.addRows(report.ranking.map(row => [row.flavor, row.units]))
+  ranking.addRows(report.ranking.map(row => [row.model, row.flavor, row.units]))
 
   const balance = workbook.addWorksheet('Balance')
   balance.columns = [
@@ -427,7 +428,7 @@ module.exports = async (req, res) => {
       if (payment === 'Mixto' && !split) {
         return res.status(400).json({ error: 'Usa al menos dos métodos y confirma que los importes sumen el total de la venta.' })
       }
-      await transaction(async client => {
+      const remainingStock = await transaction(async client => {
         const inserted = await client.query(`
           INSERT INTO panel_sales
             (id, sold_on, product_id, units, unit_price, unit_cost, payment_method, payment_split)
@@ -446,11 +447,12 @@ module.exports = async (req, res) => {
 
         const updated = await client.query(`
           UPDATE panel_products SET stock = stock - $2
-          WHERE id = $1 AND stock >= $2
+          WHERE id = $1 AND stock >= $2 RETURNING stock
         `, [product, units])
         if (!updated.rowCount) throw Object.assign(new Error(), { code: 'LOW_STOCK' })
+        return updated.rows[0].stock
       })
-      return res.status(201).json({ ok: true })
+      return res.status(201).json({ ok: true, remainingStock })
     }
 
     return res.status(400).json({ error: 'Revisa los datos ingresados.' })

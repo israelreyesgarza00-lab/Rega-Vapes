@@ -365,8 +365,8 @@ async function refresh() {
     `${figures.missing_cost ? 'Ganancia parcial' : 'Ganancia'} después de gastos ` +
     `${currency.format(Number(figures.recorded_margin) - Number(figures.expenses))}${missing}`
 
-  renderRows('ranking', data.ranking.map(row => [row.flavor, row.units]),
-    'Aún no hay ventas en este periodo.', 2)
+  renderRows('ranking', data.ranking.map(row => [row.model, row.flavor, row.units]),
+    'Aún no hay ventas en este periodo.', 3)
 
   renderRows('sales', data.sales.map(row => [
     row.date, row.model, row.flavor, row.units, currency.format(row.total),
@@ -378,6 +378,14 @@ async function refresh() {
   ]), 'Aún no hay ventas en este periodo.', 9)
 
   products = data.products
+  const agotados = products.filter(row => row.stock === 0)
+  byId('out-of-stock').hidden = !agotados.length
+  byId('out-of-stock-count').textContent = `Sabores agotados (${agotados.length})`
+  byId('out-of-stock-items').replaceChildren(...agotados.map(row => {
+    const item = document.createElement('li')
+    item.textContent = productLabel(row)
+    return item
+  }))
   renderInventory()
 
   fillSaleOptions()
@@ -439,7 +447,10 @@ for (const [form, action, success] of [
         body.id = pendingSale.id
       }
 
-      await request(action, body)
+      const productoVendido = action === 'sale' ? selectedProduct(sale) : null
+      const result = await request(action, body)
+      const agotado = productoVendido && result.remainingStock === 0
+      const aviso = agotado ? `Venta guardada. Se agotó: ${productLabel(productoVendido)}.` : success
 
       if (action === 'sale') {
         pendingSale = undefined
@@ -449,12 +460,13 @@ for (const [form, action, success] of [
       }
       if (action === 'product') form.reset()
       if (action === 'stock') form.elements.stock.value = ''
-      message(success)
+      message(aviso)
+      if (agotado) byId('status').scrollIntoView({ block: 'nearest' })
 
       try {
         await refresh()
       } catch {
-        message(success + ' Recarga el panel para ver los datos actualizados.')
+        message(aviso + ' Recarga el panel para ver los datos actualizados.')
       }
     } catch (error) {
       message(error.message, true)
