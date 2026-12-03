@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Panel de ventas | Rega</title>
   <link rel="stylesheet" href="/admin/panel.css?v=finanzas-1">
-  <script src="/admin/panel.js?v=finanzas-1" defer></script>
+  <script src="/admin/panel.js?v=montos-1" defer></script>
 </head>
 <body>
   <header><div class="wrap"><h1>Ventas e inventario</h1></div></header>
@@ -34,10 +34,11 @@
           </select>
         </label>
         <fieldset id="mixed-payment" hidden disabled>
-          <legend>Distribución del pago (%)</legend>
-          <label>Efectivo <input name="pctCash" type="number" min="0" max="100" step="0.01" value="0" required></label>
-          <label>Transferencia <input name="pctTransfer" type="number" min="0" max="100" step="0.01" value="0" required></label>
-          <label>Tarjeta <input name="pctCard" type="number" min="0" max="100" step="0.01" value="0" required></label>
+          <legend>Importes del pago mixto (MXN)</legend>
+          <p>Escribe cuánto recibiste por cada método. La suma debe coincidir con el total de la venta.</p>
+          <label>Efectivo <input name="paidCash" type="number" min="0" step="0.01" value="0"></label>
+          <label>Transferencia <input name="paidTransfer" type="number" min="0" step="0.01" value="0"></label>
+          <label>Tarjeta <input name="paidCard" type="number" min="0" step="0.01" value="0"></label>
         </fieldset>
         <button disabled>Guardar venta</button>
         <p id="sale-cost" aria-live="polite"></p>

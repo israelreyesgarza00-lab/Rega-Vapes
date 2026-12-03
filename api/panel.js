@@ -17,6 +17,26 @@ const money = value => typeof value === 'string' && /^\d{1,10}(\.\d{1,2})?$/.tes
 const name = value =>
   typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100
 
+function splitAmounts(price, units, paidAmounts) {
+  if (!paidAmounts || typeof paidAmounts !== 'object') return null
+  const toCents = value => {
+    const [whole, fraction = ''] = value.split('.')
+    return BigInt((whole || '0') + fraction.padEnd(2, '0'))
+  }
+  const total = toCents(price) * BigInt(units)
+  const shares = []
+  for (const method of paymentMethods) {
+    const value = paidAmounts[method] || '0'
+    if (typeof value !== 'string' || !/^(?:\d{1,16}(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)) return null
+    const cents = toCents(value)
+    if (cents > 0n) shares.push({ method, cents })
+  }
+  if (shares.length < 2 || shares.reduce((sum, row) => sum + row.cents, 0n) !== total) return null
+  return Object.fromEntries(shares.map(({ method, cents }) => [
+    method, { cents: cents.toString(), percent: (Number(cents * 10000n / total) / 100).toFixed(2) }
+  ]))
+}
+
 function splitPayment(price, units, percentages) {
   if (!percentages || typeof percentages !== 'object') return null
   const shares = paymentMethods.map((method, index) => {
@@ -313,7 +333,7 @@ module.exports = async (req, res) => {
 
     const {
       id, product, model, flavor, stock, quantity, date, units, price,
-      cost, retailPrice, payment, expectedCost, percentages, expense
+      cost, retailPrice, payment, expectedCost, percentages, paidAmounts, expense
     } = req.body || {}
 
     if (action === 'expense' && validDate(date) && date <= today() && closureAmount(expense)) {
@@ -401,9 +421,11 @@ module.exports = async (req, res) => {
     if (action === 'sale' && productId(product) && validDate(date) && date <= today()
         && integer(units, 1, 1000000) && money(price) && (paymentMethods.includes(payment) || payment === 'Mixto')
         && (expectedCost === null || money(expectedCost)) && uuid(id)) {
-      const split = payment === 'Mixto' ? splitPayment(price, units, percentages) : null
+      const split = payment !== 'Mixto' ? null : paidAmounts === undefined
+        ? splitPayment(price, units, percentages)
+        : splitAmounts(price, units, paidAmounts)
       if (payment === 'Mixto' && !split) {
-        return res.status(400).json({ error: 'Usa al menos dos métodos y confirma que los porcentajes sumen 100%.' })
+        return res.status(400).json({ error: 'Usa al menos dos métodos y confirma que los importes sumen el total de la venta.' })
       }
       await transaction(async client => {
         const inserted = await client.query(`
