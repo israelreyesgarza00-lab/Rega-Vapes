@@ -58,11 +58,11 @@ function message(text, error = false) {
   status.dataset.error = String(error)
 }
 
-async function request(action, body) {
+async function request(action, body, params) {
   const query = new URLSearchParams({ action })
   if (!body) {
-    for (const [key, value] of Object.entries(activePeriod())) query.set(key, value)
-    query.set('days', delivery.elements.days.value)
+    const filters = params ?? { ...activePeriod(), days: delivery.elements.days.value }
+    for (const [key, value] of Object.entries(filters)) query.set(key, value)
   }
   const response = await fetch('/api/panel?' + query, body ? {
     method: 'POST',
@@ -206,15 +206,21 @@ sale.elements.product.addEventListener('change', () => syncSalePrice())
 sale.elements.price.addEventListener('input', showSaleCost)
 cost.elements.product.addEventListener('change', showModelCost)
 
+let showSuggestions = false
+
 function renderInventory() {
   const searchValue = stockSearch.value.trim()
-  const matches = searchValue ? matchingProducts(searchValue) : []
+  const matches = searchValue ? matchingProducts(searchValue)
+    : showSuggestions ? products.filter(row => row.suggested > 0) : []
   const visible = matches.slice(0, 50)
   byId('stock-results').textContent = matches.length > visible.length
-    ? `Mostrando ${visible.length} de ${matches.length} resultados. Afina tu búsqueda.` : ''
+    ? `Mostrando ${visible.length} de ${matches.length} resultados.` : showSuggestions && !searchValue
+      ? `${matches.length} combinaciones con sugerencia de pedido.` : ''
   renderRows('stock', visible.map(row => [
     row.model, row.flavor, row.stock, row.recent_units, row.suggested, orderInput(row)
-  ]), searchValue ? 'Sin coincidencias.' : 'Escribe un modelo o sabor para ver el inventario.', 6)
+  ]), searchValue ? 'Sin coincidencias.' : showSuggestions
+    ? 'No hay sugerencias con el plazo y las ventas actuales.'
+    : 'Escribe un modelo o sabor, o calcula las sugerencias.', 6)
 }
 
 stockSearch.addEventListener('input', renderInventory)
@@ -377,7 +383,11 @@ async function refresh() {
     row.margin == null ? '—' : currency.format(row.margin), cancelButton(row)
   ]), 'Aún no hay ventas en este periodo.', 9)
 
-  products = data.products
+  updateInventory(data.products)
+}
+
+function updateInventory(rows) {
+  products = rows
   const agotados = products.filter(row => row.stock === 0)
   byId('out-of-stock').hidden = !agotados.length
   byId('out-of-stock-count').textContent = `Sabores agotados (${agotados.length})`
@@ -396,7 +406,34 @@ async function refresh() {
   showModelCost()
 }
 
-for (const form of [report, delivery]) {
+const inventoryExport = byId('inventory-export')
+inventoryExport.addEventListener('click', event => {
+  if (!delivery.reportValidity()) {
+    event.preventDefault()
+    return
+  }
+  inventoryExport.href = '/api/panel?' + new URLSearchParams({
+    action: 'inventoryExcel', days: delivery.elements.days.value
+  })
+})
+
+let inventoryRequest = 0
+delivery.addEventListener('submit', async event => {
+  event.preventDefault()
+  const current = ++inventoryRequest
+  const days = delivery.elements.days.value
+  try {
+    const data = await request('inventory', undefined, { days })
+    if (current !== inventoryRequest) return
+    showSuggestions = true
+    stockSearch.value = ''
+    updateInventory(data.products)
+  } catch (error) {
+    if (current === inventoryRequest) message(error.message, true)
+  }
+})
+
+for (const form of [report]) {
   form.addEventListener('submit', async event => {
     event.preventDefault()
     try {
