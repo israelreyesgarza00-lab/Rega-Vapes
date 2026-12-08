@@ -270,6 +270,48 @@ async function sendExcel(res, file, report) {
   return res.end(Buffer.from(buffer))
 }
 
+function getInventory(client, leadTime, date) {
+  return client.query(`
+            SELECT p.id, p.model, p.flavor, p.stock, p.order_quantity, m.unit_cost, m.retail_price,
+                   coalesce(sum(s.units), 0)::int AS recent_units,
+                   greatest(0, ceil(coalesce(sum(s.units), 0) * $1::numeric / 28)
+                     - p.stock)::int AS suggested
+            FROM panel_products p
+            LEFT JOIN panel_sales s ON s.product_id = p.id AND s.cancelled_at IS NULL
+              AND s.sold_on BETWEEN $2::date - 27 AND $2::date
+            LEFT JOIN panel_model_costs m ON m.model_key = lower(btrim(p.model))
+            GROUP BY p.id, m.unit_cost, m.retail_price
+            ORDER BY suggested DESC, p.model, p.flavor
+          `, [leadTime, date])
+}
+
+async function sendInventory(res, rows, date, leadTime) {
+  const workbook = new Excel.Workbook()
+  const sheet = workbook.addWorksheet('Inventario')
+  sheet.columns = [
+    { header: 'Fecha de consulta', width: 18 }, { header: 'Modelo', width: 36 },
+    { header: 'Sabor', width: 32 }, { header: 'Stock', width: 12 },
+    { header: 'Ventas en 28 días', width: 21 }, { header: 'Días de entrega', width: 19 },
+    { header: 'Sugerencia', width: 15 }, { header: 'A pedir', width: 15 },
+    { header: 'Inversión unitaria', width: 21, style: { numFmt: '#,##0.00' } },
+    { header: 'Precio público', width: 18, style: { numFmt: '#,##0.00' } }
+  ]
+  const amount = value => value == null ? null : Number(value)
+  sheet.addRows(rows.map(row => [
+    date, row.model, row.flavor, row.stock, row.recent_units, leadTime,
+    row.suggested, row.order_quantity ?? row.suggested,
+    amount(row.unit_cost), amount(row.retail_price)
+  ]))
+  sheet.views = [{ state: 'frozen', ySplit: 1 }]
+  sheet.getRow(1).font = { bold: true }
+  sheet.autoFilter = 'A1:J1'
+
+  const buffer = await workbook.xlsx.writeBuffer()
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  res.setHeader('Content-Disposition', `attachment; filename="inventario-${date}.xlsx"`)
+  return res.end(Buffer.from(buffer))
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   const password = process.env.PANEL_PASSWORD
@@ -285,6 +327,17 @@ module.exports = async (req, res) => {
 
   const { action, day, week, month, year, days } = req.query
   try {
+    if (req.method === 'GET' && ['inventory', 'inventoryExcel'].includes(action)) {
+      const leadTime = Number(days ?? 7)
+      if (!integer(leadTime, 1, 90)) {
+        return res.status(400).json({ error: 'El plazo debe ser de 1 a 90 días.' })
+      }
+      const date = today()
+      const { rows } = await getInventory(pool, leadTime, date)
+      if (action === 'inventoryExcel') return await sendInventory(res, rows, date, leadTime)
+      return res.json({ products: rows })
+    }
+
     if (req.method === 'GET' && ['overview', 'excel'].includes(action)) {
       const choices = [
         [day, day, '1 day', 'dia'],
@@ -307,18 +360,7 @@ module.exports = async (req, res) => {
         const data = await getReport(client, start, duration)
         if (day !== undefined) data.closure = await getClosure(client, start, data.payments)
         if (action === 'overview') {
-          const products = await client.query(`
-            SELECT p.id, p.model, p.flavor, p.stock, p.order_quantity, m.unit_cost, m.retail_price,
-                   coalesce(sum(s.units), 0)::int AS recent_units,
-                   greatest(0, ceil(coalesce(sum(s.units), 0) * $1::numeric / 28)
-                     - p.stock)::int AS suggested
-            FROM panel_products p
-            LEFT JOIN panel_sales s ON s.product_id = p.id AND s.cancelled_at IS NULL
-              AND s.sold_on BETWEEN $2::date - 27 AND $2::date
-            LEFT JOIN panel_model_costs m ON m.model_key = lower(btrim(p.model))
-            GROUP BY p.id, m.unit_cost, m.retail_price
-            ORDER BY suggested DESC, p.model, p.flavor
-          `, [leadTime, today()])
+          const products = await getInventory(client, leadTime, today())
           data.products = products.rows
         }
         return data

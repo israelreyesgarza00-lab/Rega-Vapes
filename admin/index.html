@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Panel de ventas | Rega</title>
   <link rel="stylesheet" href="/admin/panel.css?v=finanzas-1">
-  <script src="/admin/panel.js?v=ranking-alertas-1" defer></script>
+  <script src="/admin/panel.js?v=inventario-excel-1" defer></script>
 </head>
 <body>
   <header><div class="wrap"><h1>Ventas e inventario</h1></div></header>
@@ -121,6 +121,7 @@
       <form id="delivery">
         <label>Días de entrega <input name="days" type="number" min="1" max="90" value="7" required></label>
         <button>Calcular sugerencias</button>
+        <a id="inventory-export" class="button" href="/api/panel?action=inventoryExcel">Descargar inventario de hoy</a>
       </form>
       <p>La sugerencia usa las ventas de los últimos 28 días, el plazo de entrega y el stock actual.
         Puedes cambiar la cantidad a pedir. Borra el campo para volver a la sugerencia.</p>
